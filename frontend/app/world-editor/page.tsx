@@ -14,6 +14,17 @@ import {
   LogOut,
   Image as ImageIcon,
 } from "lucide-react";
+import dynamic from "next/dynamic";
+
+// Load 3D viewer only on client side (no SSR) to avoid React Three Fiber issues
+const WorldViewer3D = dynamic(() => import("@/components/WorldViewer3D"), {
+  ssr: false,
+  loading: () => (
+    <div className="h-full flex items-center justify-center bg-gradient-to-br from-blue-50 to-purple-50">
+      <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
+    </div>
+  ),
+});
 
 export default function WorldEditorPage() {
   const router = useRouter();
@@ -270,34 +281,17 @@ export default function WorldEditorPage() {
             </div>
           </div>
 
-          {/* 3D Viewer */}
-          <div className="flex-1 flex items-center justify-center bg-gradient-to-br from-blue-50 to-purple-50 dark:from-gray-700 dark:to-gray-600">
+          {/* 3D World Viewer */}
+          <div className="flex-1 relative overflow-hidden">
             {currentWorld ? (
-              <div className="text-center">
-                <div className="mb-4 p-8 bg-white dark:bg-gray-800 rounded-lg shadow-lg">
-                  <Sparkles className="w-16 h-16 text-blue-600 mx-auto mb-4" />
-                  <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-2">
-                    World Generated!
-                  </h3>
-                  <p className="text-gray-600 dark:text-gray-400 mb-4">
-                    {currentWorld.objects.length} objects created
-                  </p>
-                  <div className="text-sm text-left space-y-1 text-gray-700 dark:text-gray-300">
-                    {currentWorld.terrain?.size && (
-                      <p>📏 Size: {currentWorld.terrain.size.width || 0}m × {currentWorld.terrain.size.depth || currentWorld.terrain.size.height || 0}m</p>
-                    )}
-                    <p>🏔️ Terrain: {currentWorld.terrain?.type || "custom"}</p>
-                    <p>💡 Lights: {(currentWorld.lighting?.directional?.length || 0) + (currentWorld.lighting?.point?.length || 0)}</p>
-                  </div>
-                </div>
-                <p className="text-sm text-gray-600 dark:text-gray-400">
-                  🔄 Auto-saving every 10 seconds
-                </p>
-              </div>
+              <WorldViewer3D worldData={currentWorld} />
             ) : (
-              <div className="text-center text-gray-500">
-                <Sparkles className="w-16 h-16 mx-auto mb-4 opacity-50" />
-                <p>Generate a world to see it here</p>
+              <div className="h-full flex items-center justify-center bg-gradient-to-br from-blue-50 to-purple-50 dark:from-gray-700 dark:to-gray-600">
+                <div className="text-center text-gray-500">
+                  <Sparkles className="w-16 h-16 mx-auto mb-4 opacity-50" />
+                  <p className="text-lg font-semibold">Generate a world to see it in 3D</p>
+                  <p className="text-sm mt-2 opacity-75">Try: &quot;mystical forest&quot; or &quot;cyberpunk city&quot;</p>
+                </div>
               </div>
             )}
           </div>
