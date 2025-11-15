@@ -1,0 +1,226 @@
+/**
+ * World Download System
+ * Packages worlds into downloadable ZIP files
+ */
+
+const JSZip = require('jszip');
+const admin = require('firebase-admin');
+
+class WorldDownloader {
+  constructor() {
+    this.storage = admin.storage();
+    this.firestore = admin.firestore();
+  }
+
+  /**
+   * Create downloadable world package
+   * @param {string} worldId - World ID
+   * @param {string} userId - User ID
+   * @returns {Promise<Buffer>} ZIP file buffer
+   */
+  async createPackage(worldId, userId) {
+    try {
+      // Get world data
+      const worldDoc = await this.firestore.collection('worlds').doc(worldId).get();
+
+      if (!worldDoc.exists) {
+        throw new Error('World not found');
+      }
+
+      const worldData = worldDoc.data();
+
+      // Verify ownership
+      if (worldData.ownerId !== userId) {
+        throw new Error('Not authorized to download this world');
+      }
+
+      // Create ZIP
+      const zip = new JSZip();
+
+      // Add world.json
+      zip.file('world.json', JSON.stringify(worldData.worldData, null, 2));
+
+      // Add metadata.json
+      const metadata = {
+        id: worldId,
+        name: worldData.name,
+        description: worldData.description,
+        author: worldData.worldData.metadata.author,
+        version: worldData.worldData.metadata.version,
+        createdAt: worldData.createdAt,
+        lastUpdated: worldData.lastUpdated,
+        exportedAt: new Date().toISOString(),
+        exportedBy: 'Vibrations Game World',
+      };
+      zip.file('metadata.json', JSON.stringify(metadata, null, 2));
+
+      // Add README.md
+      const readme = this.generateReadme(worldData);
+      zip.file('README.md', readme);
+
+      // Add version history
+      if (worldData.saveHistory && worldData.saveHistory.length > 0) {
+        const versionHistory = await this.getVersionHistory(worldData.saveHistory);
+        zip.file('version_history.json', JSON.stringify(versionHistory, null, 2));
+      }
+
+      // Generate ZIP buffer
+      const zipBuffer = await zip.generateAsync({
+        type: 'nodebuffer',
+        compression: 'DEFLATE',
+        compressionOptions: { level: 9 },
+      });
+
+      // Upload to Storage
+      const bucket = this.storage.bucket();
+      const filePath = `downloads/${userId}/${worldId}/${Date.now()}.zip`;
+      const file = bucket.file(filePath);
+
+      await file.save(zipBuffer, {
+        contentType: 'application/zip',
+        metadata: {
+          cacheControl: 'public, max-age=3600',
+          metadata: {
+            worldId,
+            userId,
+            createdAt: new Date().toISOString(),
+          },
+        },
+      });
+
+      await file.makePublic();
+
+      const downloadURL = `https://storage.googleapis.com/${bucket.name}/${filePath}`;
+
+      return {
+        downloadURL,
+        buffer: zipBuffer,
+        size: zipBuffer.length,
+        fileName: `${worldData.name.replace(/[^a-z0-9]/gi, '_')}.zip`,
+      };
+    } catch (error) {
+      console.error('Package creation failed:', error);
+      throw new Error(`Failed to create package: ${error.message}`);
+    }
+  }
+
+  /**
+   * Generate README.md for world package
+   * @param {Object} worldData - World data
+   * @returns {string} README content
+   */
+  generateReadme(worldData) {
+    const { metadata } = worldData.worldData;
+
+    return `# ${metadata.name}
+
+## World Information
+
+- **Author:** ${metadata.author}
+- **Version:** ${metadata.version}
+- **Generated With:** ${metadata.generatedWith}
+- **Description:** ${worldData.description}
+
+## Package Contents
+
+- **world.json** - Complete 3D world data in JSON format
+- **metadata.json** - World metadata and export information
+- **version_history.json** - Save history and versions (if available)
+- **README.md** - This file
+
+## World Details
+
+### Terrain
+- Type: ${worldData.worldData.terrain.type}
+- Size: ${worldData.worldData.terrain.size.width}m × ${worldData.worldData.terrain.size.depth}m
+
+### Objects
+- Total Objects: ${worldData.worldData.objects.length}
+- Types: ${this.getObjectTypes(worldData.worldData.objects)}
+
+### Entities
+${worldData.worldData.entities ? `- Total Entities: ${worldData.worldData.entities.length}` : '- No entities'}
+
+### Lighting
+- Ambient Light: ${worldData.worldData.lighting.ambient.color} (intensity: ${worldData.worldData.lighting.ambient.intensity})
+- Directional Lights: ${worldData.worldData.lighting.directional.length}
+${worldData.worldData.lighting.point ? `- Point Lights: ${worldData.worldData.lighting.point.length}` : ''}
+
+## Usage
+
+This world can be imported into:
+- Three.js applications
+- Unity (with custom importers)
+- Blender (as JSON data reference)
+- Custom game engines
+
+## Format
+
+The world data follows a structured JSON format with:
+- Metadata
+- Terrain data
+- Game objects with positions, rotations, scales
+- Entities (NPCs, items, enemies)
+- Lighting setup
+- Camera configuration
+- Physics properties
+
+## Support
+
+For more information visit: https://vibrations-game-world.app
+
+---
+
+*Generated by Vibrations Game World - AI-Powered 3D World Generator*
+*Export Date: ${new Date().toLocaleString()}*
+`;
+  }
+
+  /**
+   * Get unique object types
+   */
+  getObjectTypes(objects) {
+    const types = [...new Set(objects.map((obj) => obj.type))];
+    return types.join(', ');
+  }
+
+  /**
+   * Get version history
+   */
+  async getVersionHistory(saveIds) {
+    try {
+      const history = [];
+
+      for (const saveId of saveIds.slice(0, 10)) {
+        const saveDoc = await this.firestore.collection('saves').doc(saveId).get();
+
+        if (saveDoc.exists) {
+          const saveData = saveDoc.data();
+          history.push({
+            saveId,
+            timestamp: saveData.timestamp,
+            version: saveData.metadata?.version,
+            autoSave: saveData.metadata?.autoSave,
+          });
+        }
+      }
+
+      return history;
+    } catch (error) {
+      console.error('Failed to get version history:', error);
+      return [];
+    }
+  }
+
+  /**
+   * Convert world to GLB format (placeholder)
+   * TODO: Implement actual GLB conversion
+   */
+  async convertToGLB(worldData) {
+    // This would use gltf-transform or similar library
+    // For now, return null as it's a complex conversion
+    return null;
+  }
+}
+
+module.exports = WorldDownloader;
